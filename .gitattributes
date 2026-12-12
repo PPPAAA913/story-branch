@@ -1,4 +1,4 @@
-# GitHub Code > Download ZIP should contain the 48 local review files.
+# GitHub Code > Download ZIP should contain only the local project files.
 # Retain deployment files and historical previews for developers using git clone.
 /.gitattributes export-ignore
 /.dockerignore export-ignore

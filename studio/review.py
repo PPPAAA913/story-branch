@@ -1,4 +1,4 @@
-"""Local course walkthrough with public example accounts and isolated data."""
+"""在本机运行小组创作工作台。"""
 import argparse
 from contextlib import closing
 import os
@@ -9,23 +9,18 @@ import webbrowser
 
 import uvicorn
 
-from .auth import AuthStore, COOKIE
+from .auth import AuthStore
+from .bootstrap import MEMBERS, read_passwords
 from .contracts import LABELS, STAGES
 from .samples import SAMPLES, SELECTED_CONCEPT
 from .workspace import WorkspaceStore
 
 
-REVIEW_DB = Path(__file__).resolve().parent.parent / "data" / "review.db"
-REVIEW_USERS = (("reviewer", "Demo Admin", "admin"), ("writer", "Demo Writer", "member"))
-DEMO_PASSWORD = "StoryBranch-Demo"  # Public fixture for this isolated exercise only.
+LOCAL_DB = Path(__file__).resolve().parent.parent / "data" / "projects.db"
 
 
-def seed(path):
-    store = WorkspaceStore(path)
-    auth = AuthStore(path)
-    auth.provision(REVIEW_USERS, {u: DEMO_PASSWORD for u, _, _ in REVIEW_USERS})
-    with auth.connect() as c:
-        actor = dict(c.execute("SELECT id,name FROM users WHERE username='reviewer'").fetchone())
+def seed(store):
+    actor = {"name": "内置样例"}
     project = store.create({"title": "The Signature · 六阶段样例", "brief": SAMPLES["brief"]}, actor)
     pid = project["id"]
     branch = project["branches"][0]
@@ -49,53 +44,65 @@ def seed(path):
     record("character", "confirm", changed, "样例确认 · 人物与关系")
 
 
-def prepare_review(path):
-    """Publish a complete example once. Never add demo users to an existing DB."""
+def prepare_local(path):
+    """Load the roster once and add the sample only on a fresh installation."""
+    path = Path(path)
     if path.exists():
         with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as c:
-            if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='local_review'").fetchone():
-                raise ValueError("Not a review database. Keep the original file and use a fresh project folder.")
+            tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if "users" not in tables or "local_review" in tables:
+                raise ValueError("无法确认现有数据库的来源。请保留原文件，在新目录解压并启动。")
+            roster = set(c.execute("SELECT username,name,role FROM users"))
+            if roster == set(MEMBERS):
+                return
+            if roster or "w_projects" not in tables or c.execute("SELECT 1 FROM w_projects LIMIT 1").fetchone():
+                raise ValueError("现有数据库的成员与小组名单不一致。请先备份，再按说明核对账号。")
+        # An empty database can be left by a manual server start before setup.
+        AuthStore(path).provision(MEMBERS, read_passwords(path))
+        seed(WorkspaceStore(path))
         return
+
+    passwords = read_passwords(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=path.parent) as folder:
-        draft = Path(folder) / "review.db"
-        seed(draft)
-        with closing(sqlite3.connect(draft)) as c:
-            c.execute("CREATE TABLE local_review (version INTEGER)")
-        # Exclusive creation avoids overwriting another launch or a team database.
+        draft = Path(folder) / path.name
+        store = WorkspaceStore(draft)
+        AuthStore(draft).provision(MEMBERS, passwords)
+        seed(store)
+        # Exclusive creation preserves an existing database on concurrent launch.
         with path.open("xb") as dest:
             dest.write(draft.read_bytes())
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", type=int, default=8767)
-    parser.add_argument("--open", action="store_true", help="Open the login page after startup.")
+    parser.add_argument("--port", type=int, default=8766)
+    parser.add_argument("--open", action="store_true", help="启动后打开登录页。")
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
-        parser.error("Choose a port between 1 and 65535.")
-    prepare_review(REVIEW_DB)
-    # Import the application only after isolating the database and model settings.
-    os.environ.update(STUDIO_DB_PATH=str(REVIEW_DB), STUDIO_ALLOWED_HOSTS="127.0.0.1,localhost",
+        parser.error("端口应在 1 到 65535 之间。")
+    try:
+        prepare_local(LOCAL_DB)
+    except (ValueError, OSError, sqlite3.Error) as exc:
+        parser.error(str(exc))
+    # Local startup never sends content to a model without an explicit choice.
+    os.environ.update(STUDIO_DB_PATH=str(LOCAL_DB), STUDIO_ALLOWED_HOSTS="127.0.0.1,localhost",
                       STUDIO_COOKIE_SECURE="0", DEEPSEEK_API_KEY="", DEEPSEEK_MAX_TOKENS="81920")
     from .main import app
-    app.state.public_demo_password = DEMO_PASSWORD
-    app.state.session_cookie = COOKIE + "_review"
     url = f"http://127.0.0.1:{args.port}/login"
 
-    class ReviewServer(uvicorn.Server):
+    class LocalServer(uvicorn.Server):
         async def startup(self, sockets=None):
             await super().startup(sockets=sockets)
             if self.started:
-                print(f"Local demo: {url}   |   reviewer or writer   |   {DEMO_PASSWORD}", flush=True)
+                print(f"工作台已启动，请用小组成员账号登录 {url}", flush=True)
                 if args.open:
                     webbrowser.open(url)
 
     try:
-        ReviewServer(uvicorn.Config(app, host="127.0.0.1", port=args.port)).run()
+        LocalServer(uvicorn.Config(app, host="127.0.0.1", port=args.port)).run()
     except KeyboardInterrupt:
-        # Uvicorn may re-raise the terminal interrupt after a graceful shutdown.
-        print("Local demo stopped.")
+        print("工作台已停止。")
 
 
 if __name__ == "__main__":

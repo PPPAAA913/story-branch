@@ -1,5 +1,6 @@
 @echo off
 setlocal
+chcp 65001 >nul
 cd /d "%~dp0"
 if exist ".venv\Scripts\python.exe" goto dependencies
 python -c "import sys; sys.exit(sys.version_info < (3, 10))" >nul 2>&1
@@ -21,6 +22,6 @@ if /i "%~1"=="--no-open" set "open_page="
 if errorlevel 1 goto failed
 exit /b 0
 :failed
-echo Could not start the demo. See README.md for Python setup and troubleshooting.
+echo 启动失败，请查看上方提示和 README.md 中的常见问题。
 pause
 exit /b 1

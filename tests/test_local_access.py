@@ -4,8 +4,8 @@ import tempfile
 import unittest
 
 from studio.auth import AuthStore
-from studio.bootstrap import MEMBERS, initialize
-from studio.review import DEMO_PASSWORD, prepare_review
+from studio.bootstrap import MEMBERS, SHEET_NAME, initialize
+from studio.review import prepare_local
 from studio.workspace import WorkspaceStore
 
 
@@ -13,7 +13,9 @@ class LocalAccessTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.db = Path(tmp.name) / "projects.db"
+        self.sheet = Path(tmp.name) / SHEET_NAME
+        self.db = Path(tmp.name) / "data" / "projects.db"
+        self.db.parent.mkdir()
         self.file = self.db.with_name("team-credentials.json")
         self.values = {user: "test-only-" + user for user, _, _ in MEMBERS}
 
@@ -73,22 +75,70 @@ class LocalAccessTests(unittest.TestCase):
             initialize(self.db, sync=True)
         self.assertIsNone(AuthStore(self.db).login("peng_ao", self.values["peng_ao"], "local")[1])
 
-    def test_demo_cannot_add_public_logins_to_team_data(self):
+    def make_sheet(self):
+        rows = ["# 小组成员", ""]
+        for username, name, role in MEMBERS:
+            label = "管理员" if role == "admin" else "成员"
+            rows.append(f"{name:12} | {username:13} | {self.values[username]} | {label}")
+        self.sheet.write_text("\n".join(rows), encoding="utf-8-sig")
+        return rows
+
+    def test_existing_team_projects_are_not_reseeded_or_reset(self):
         self.configure(self.values)
         initialize(self.db)
-        with self.assertRaises(ValueError):
-            prepare_review(self.db)
-        self.assertEqual(AuthStore(self.db).login("reviewer", DEMO_PASSWORD, "local")[1], "invalid")
+        auth = AuthStore(self.db)
+        token, _ = auth.login("peng_ao", self.values["peng_ao"], "local")
+        store = WorkspaceStore(self.db)
+        saved = store.create({"title": "Work", "brief": "Existing story"}, auth.user(token))
+        self.configure(dict(self.values, peng_ao="unintended-change"))
+        prepare_local(self.db)
+        self.assertEqual(len(store.projects()), 1)
+        self.assertEqual(store.project(saved["id"]), saved)
+        self.assertIsNotNone(auth.user(token))
 
-    def test_demo_is_reusable_and_shows_branch_impact(self):
-        demo = self.db.with_name("review.db")
-        prepare_review(demo)
-        store = WorkspaceStore(demo)
-        auth = AuthStore(demo)
-        for name, role in (("reviewer", "admin"), ("writer", "member")):
-            token, _ = auth.login(name, DEMO_PASSWORD, "local")
+    def test_missing_or_invalid_sheet_leaves_no_database(self):
+        with self.assertRaisesRegex(ValueError, SHEET_NAME):
+            prepare_local(self.db)
+        rows = self.make_sheet()
+        for bad in [rows[:-1], rows + rows[-1:], ["incorrect format"],
+                    [r.replace("管理员", "成员") for r in rows],
+                    [r.replace(self.values["peng_ao"], "short") for r in rows]]:
+            self.sheet.write_text("\n".join(bad), encoding="utf-8")
+            with self.assertRaises(ValueError) as caught:
+                prepare_local(self.db)
+            self.assertNotIn(self.values["peng_ao"], str(caught.exception))
+            self.assertFalse(self.db.exists())
+
+    def test_other_rosters_are_left_untouched(self):
+        WorkspaceStore(self.db)
+        auth = AuthStore(self.db)
+        auth.provision([("different", "Other", "member")], {"different": "local-only-test"})
+        self.make_sheet()
+        with self.assertRaises(ValueError):
+            prepare_local(self.db)
+        with auth.connect() as c:
+            self.assertEqual([r[0] for r in c.execute("SELECT username FROM users")], ["different"])
+
+    def test_empty_existing_database_can_start(self):
+        WorkspaceStore(self.db)
+        AuthStore(self.db)
+        self.make_sheet()
+        prepare_local(self.db)
+        self.assertEqual(len(WorkspaceStore(self.db).projects()), 1)
+
+    def test_sheet_provisions_only_the_team_and_preserves_changes_after_removal(self):
+        self.make_sheet()
+        prepare_local(self.db)
+        self.sheet.unlink()
+        store = WorkspaceStore(self.db)
+        auth = AuthStore(self.db)
+        with auth.connect() as c:
+            self.assertEqual(set(map(tuple, c.execute("SELECT username,name,role FROM users"))), set(MEMBERS))
+        for username, name, role in MEMBERS:
+            token, error = auth.login(username, self.values[username], "local")
+            self.assertIsNone(error)
             user = auth.user(token)
-            self.assertEqual(user["role"], role)
+            self.assertEqual((user["name"], user["role"]), (name, role))
             self.assertEqual(len(store.projects(user["id"])), 1)
         sample = store.project(store.projects()[0]["id"])
         versions = {v["id"]: v["stage_status"] for v in sample["versions"]}
@@ -97,7 +147,7 @@ class LocalAccessTests(unittest.TestCase):
         self.assertEqual({s for s, state in versions[alternate["head"]].items() if state == "stale"},
                          {"outline", "scenes", "script"})
         saved = store.create({"title": "My notes", "brief": "A new story"}, user)
-        prepare_review(demo)
+        prepare_local(self.db)
         self.assertEqual(len(store.projects()), 2)
         self.assertEqual(store.project(saved["id"]), saved)
-        self.assertFalse(self.db.exists())
+        self.assertIsNotNone(auth.user(token))

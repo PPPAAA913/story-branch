@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 data/
 team-credentials*.json
+Story_Branch_Accounts*.txt
 initial-credentials-*.txt
 .env
 .env.*

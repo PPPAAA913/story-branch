@@ -58,12 +58,12 @@ class AuthStore:
     def provision(self, members, passwords, *, sync=False):
         """Install a complete local roster atomically. Never replace user IDs."""
         if set(passwords) != {username for username, _, _ in members}:
-            raise ValueError("The credentials must match the entire account list.")
+            raise ValueError("账号表需要完整列出五位小组成员。")
         for username, _, role in members:
             password = passwords[username]
             if (not isinstance(password, str) or not 12 <= len(password) <= 128
                     or not password.strip() or role not in {"admin", "member"}):
-                raise ValueError(f"Invalid credentials for {username}. Use 12–128 characters.")
+                raise ValueError(f"请检查 {username} 的账号配置，密码长度应为 12 至 128 个字符。")
         created = updated = 0
         with self.connect() as c:
             c.execute("BEGIN IMMEDIATE")
@@ -78,7 +78,7 @@ class AuthStore:
                 if same_password and (name, role) == (row["name"], row["role"]):
                     continue
                 if not sync:
-                    raise ValueError("Existing accounts differ. Back up the database before using --sync.")
+                    raise ValueError("现有账号与配置不一致。请先备份数据库，再用 --sync 同步。")
                 salt = row["salt"] if same_password else secrets.token_hex(16)
                 digest = row["password_hash"] if same_password else self.password_hash(password, salt)
                 c.execute("UPDATE users SET name=?,role=?,salt=?,password_hash=? WHERE id=?",

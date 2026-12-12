@@ -1,9 +1,8 @@
 import os
-from html import escape
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .workspace import WorkspaceStore, ModelGateway, make_router
@@ -16,7 +15,7 @@ from .route import STAGES
 ROOT = Path(__file__).resolve().parent.parent
 DATA_PATH = Path(os.getenv("STUDIO_DB_PATH", str(ROOT / "data" / "projects.db")))
 database = Database(DATA_PATH)
-app = FastAPI(title="Story Branch", version="0.7.1")
+app = FastAPI(title="Story Branch", version="0.7.2")
 app.state.session_cookie = COOKIE
 allowed_hosts = [h.strip() for h in os.getenv("STUDIO_ALLOWED_HOSTS", "127.0.0.1,localhost,[::1],testserver").split(",") if h.strip()]
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
@@ -85,13 +84,7 @@ def logout(request: Request):
 
 @app.get("/login")
 def login_page():
-    page = ROOT / "studio" / "static" / "login.html"
-    demo = getattr(app.state, "public_demo_password", None)
-    if demo:
-        script = f'<script defer src="/static/review.js" data-demo="{escape(demo)}"></script>'
-        return HTMLResponse(page.read_text(encoding="utf-8").replace("<!-- review -->", script),
-                            headers={"Cache-Control": "no-store"})
-    return FileResponse(page)
+    return FileResponse(ROOT / "studio" / "static" / "login.html", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/")
