@@ -24,7 +24,7 @@
         <p id="writing-hint" class="muted small"></p><details class="writing-methods"><summary>本阶段写作方法与来源</summary><div id="writing-methods"></div></details>
         <div class="label-row"><label for="prompt-select">本轮创作指南</label><select id="prompt-select"><option value="">自由对话</option></select></div>
         <details><summary>查看 / 调整本轮提示词</summary><textarea id="prompt-body" rows="4" maxlength="6000" aria-label="本轮提示词" placeholder="可使用提示词库，也可自己填写。"></textarea><button type="button" id="save-template">另存为小组模板</button></details>
-        <label for="instruction" class="sr-only">创作需求</label><textarea id="instruction" rows="3" maxlength="4000" placeholder="例如：为这个故事提出三个方向，突出女主角主动做出的选择。" required></textarea>
+        <label for="instruction" class="sr-only">创作需求</label><textarea id="instruction" rows="3" maxlength="4000" required></textarea>
         <div class="label-row"><span id="send-hint" class="muted small">每次完成回复都会保存新版本</span><button id="send-button" class="primary" type="submit">发送并保存 ↗</button></div>
       </form>
     </div>
@@ -52,5 +52,5 @@
 <dialog id="template-dialog"><form id="template-form"><div class="label-row"><h2>另存为小组模板</h2><button type="button" data-close="template-dialog">关闭</button></div><label>模板名称<input id="template-title" maxlength="80" required></label><label>适用阶段<select id="template-stage"><option value="">所有阶段（受各阶段边界约束）</option></select></label><label>分类<input id="template-category" maxlength="30" value="自定义" required></label><label>提示词<textarea id="template-body" rows="9" maxlength="6000" required></textarea></label><button class="primary" type="submit">保存模板</button></form></dialog>
 <dialog id="fork-dialog"><form id="fork-form"><div class="label-row"><h2>探索一个新分支</h2><button type="button" data-close="fork-dialog">关闭</button></div><p id="fork-source" class="muted"></p><label>分支名称<input id="fork-name" maxlength="80" placeholder="例如：女主主动揭露真相" required></label><button class="primary" type="submit">创建并切换</button></form></dialog>
 <dialog id="selection-dialog"><form id="selection-form"><div class="label-row"><h2>选定故事立意</h2><button type="button" data-close="selection-dialog">关闭</button></div><p class="muted">复制一个候选方向并按需调整，写清主角身份、目标、冲突与代价。后续只使用这里保存的方向，候选原稿仍保留。</p><label>选定立意<textarea id="selection-text" required minlength="20" maxlength="8000" rows="9"></textarea></label><button class="primary" type="submit">保存选定立意</button></form></dialog>
-<script src="/static/workspace.js"></script>
+<script src="/static/workspace.js?v=stage-guide-1"></script>
 </body></html>

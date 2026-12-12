@@ -16,17 +16,35 @@ async function api(path, body) {
 }
 function current(){return S.project?.versions.find(v=>v.id===S.version);}
 function branch(){return S.project?.branches.find(b=>b.id===S.branch);}
-const STAGES=[['brief','创作定位','seed-brief'],['concept','故事立意','seed-concept'],['character','人物与关系','seed-character'],['outline','前三集大纲','seed-outline'],['scenes','首集分场','seed-scenes'],['script','首集剧本','seed-script']];
+const STAGES=[
+  ['brief','创作定位','seed-brief','明确目标地区、语言和观众，定下题材、单集时长和拍摄限制。'],
+  ['concept','故事立意','seed-concept','构思三个故事方向，比较主角的目标、阻力和选择的代价，再选定一个。'],
+  ['character','人物与关系','seed-character','写清每个人想要什么、知道哪些秘密，以及彼此为何合作或冲突。'],
+  ['outline','前三集大纲','seed-outline','为前三集分别写出冲突、转折和结尾悬念，让每一集接续上一集。'],
+  ['scenes','首集分场','seed-scenes','把第一集拆成几场，逐场写清地点、出场人物、行动和局面变化。'],
+  ['script','首集剧本','seed-script','按分场写出第一集的英文动作描写和对白，最后附上中文梗概。'],
+];
 const STATUS={empty:'未开始',draft:'待确认',confirmed:'已确认',stale:'待检查'};
 function stageText(v=current()){if(S.stage==='archived_review')return v?.route.archived_review?.text||'';return S.stage==='legacy'?(v?.route.legacy||''):(v?.route.documents[S.stage]?.text||'');}
 function dirty(){return !!current() && $('document').value!==stageText();}
 function remember(){localStorage.setItem('storyBranchSelection',JSON.stringify({pid:S.project.id,bid:S.branch,vid:S.version,stage:S.stage}));}
-function selectStage(stage){if(S.busy||!canLeave())return;S.stage=stage;$('writing-mode').value='write';remember();render();const seed=STAGES.find(s=>s[0]===stage)?.[2]||'';$('prompt-select').value=seed;$('prompt-body').value=S.prompts.find(p=>p.id===seed)?.body||'';$('instruction').value='';}
+// Keep unfinished requests in this tab, separate from the placeholder and saved work.
+const pendingInstructions=new Map();
+function instructionKey(){return [S.project.id,S.branch,S.stage].join(':');}
+$('instruction').oninput=({target})=>{
+  if(target.value)pendingInstructions.set(instructionKey(),target.value);
+  else pendingInstructions.delete(instructionKey());
+};
+function selectStage(stage){if(S.busy||!canLeave())return;S.stage=stage;$('writing-mode').value='write';remember();render();const seed=STAGES.find(s=>s[0]===stage)?.[2]||'';$('prompt-select').value=seed;$('prompt-body').value=S.prompts.find(p=>p.id===seed)?.body||'';}
 function renderStages(){
   $('stages').replaceChildren(...STAGES.map(([id,label],i)=>{const b=node('button','stage-button'+(S.stage===id?' active':''));b.dataset.stage=id;b.append(node('b','',String(i+1).padStart(2,'0')+' · '+label),node('small','stage-'+current().stage_status[id],STATUS[current().stage_status[id]]));b.onclick=()=>selectStage(id);return b;}));
   if(current().route.legacy){const b=node('button','stage-button'+(S.stage==='legacy'?' active':''),'历史稿件 · 待人工整理');b.onclick=()=>selectStage('legacy');$('stages').append(b);}
   if(current().route.archived_review?.text){const b=node('button','stage-button'+(S.stage==='archived_review'?' active':''),'历史审阅 · 只读');b.onclick=()=>selectStage('archived_review');$('stages').append(b);}
-  const label=STAGES.find(s=>s[0]===S.stage)?.[1]||(S.stage==='archived_review'?'历史审阅':'历史稿件');$('stage-title').textContent=label;
+  const stage=STAGES.find(([id])=>id===S.stage);
+  const archived=S.stage==='archived_review';
+  $('stage-title').textContent=stage?.[1]||(archived?'历史审阅':'历史稿件');
+  $('instruction').placeholder=stage?.[3]||(archived?'历史审阅仅供查看。':'将旧稿内容整理到相应的创作阶段。');
+  $('instruction').value=branch().head===S.version?(pendingInstructions.get(instructionKey())||''):'';
   const status=current().stage_status[S.stage];$('stage-status').textContent=STATUS[status]||'历史材料';
   const upstream=STAGES.slice(0,STAGES.findIndex(s=>s[0]===S.stage)).filter(s=>current().stage_status[s[0]]!=='confirmed');
   $('stage-guidance').textContent=S.stage==='archived_review'?'旧版审阅保留为只读资料；新审阅可在任意阶段通过“只审阅”任务进行。':S.stage==='legacy'?'旧版稿件保留在这里，可手动整理到对应阶段。':status==='stale'?'上游成果已经变化。请核对内容后确认沿用，或让 AI 更新本阶段。':upstream.length?'下一步：先检查并确认 '+upstream.map(s=>s[1]).join('、')+'。':S.stage==='concept'?'先生成三个候选，再用“选定 / 修改故事立意”保存唯一方向并确认。':S.stage==='script'?'本阶段产出首集英文剧本，并在文末附中文梗概。':'可自由讨论或编辑；确认成果后进入下一阶段。';
@@ -152,7 +170,8 @@ $('template-form').onsubmit=e=>{e.preventDefault();run(async()=>{const p=await a
 $('chat-form').onsubmit=e=>{e.preventDefault();if(dirty()){notify('请先保存稿件修改，再发送创作需求。',true);return;}run(async()=>{
   const title=S.prompts.find(p=>p.id===$('prompt-select').value)?.title||'自由对话';const taskMode=$('writing-mode').value;
   const p=await api('/projects/'+S.project.id+'/versions',{action:'chat',stage:S.stage,writing_mode:taskMode,branch_id:S.branch,parent_id:S.version,instruction:$('instruction').value,prompt_title:title,prompt_body:$('prompt-body').value});
-  load(p,p.recovered_branch_id||S.branch);$('instruction').value='';notify(p.recovered_branch_id?'其他成员已更新原分支，生成结果已保留为独立分支。':['discuss','critique'].includes(taskMode)?'回复已记录，稿件保持不变。':'回复与稿件已保存为 '+vlabel(S.version)+'。');
+  pendingInstructions.delete(instructionKey());
+  load(p,p.recovered_branch_id||S.branch);notify(p.recovered_branch_id?'其他成员已更新原分支，生成结果已保留为独立分支。':['discuss','critique'].includes(taskMode)?'回复已记录，稿件保持不变。':'回复与稿件已保存为 '+vlabel(S.version)+'。');
 });};
 $('save-document').onclick=()=>run(async()=>{
   if(!dirty())throw new Error('稿件没有变化。');
