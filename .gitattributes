@@ -1,0 +1,13 @@
+# GitHub Code > Download ZIP should contain the 48 local review files.
+# Retain deployment files and historical previews for developers using git clone.
+/.gitattributes export-ignore
+/.dockerignore export-ignore
+/.env.example export-ignore
+/Dockerfile export-ignore
+/compose.yaml export-ignore
+/preview.png export-ignore
+/preview_outline.png export-ignore
+/preview_workspace.png export-ignore
+
+# Preserve the launcher's CRLF bytes, including on non-Windows checkouts.
+/start_local.cmd -text

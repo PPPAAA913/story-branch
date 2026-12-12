@@ -2,6 +2,8 @@
 __pycache__/
 *.pyc
 data/
+team-credentials*.json
+initial-credentials-*.txt
 .env
 .env.*
 !.env.example

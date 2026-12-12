@@ -54,7 +54,7 @@ python -m studio.evaluate_writing
 
 默认只准备三组对照任务，零 API 调用。分别检查人物口吻/潜台词、连续性/因果、制作限制/开场悬念。结果保存在忽略的 `data/writing-evaluation/` 下。
 
-服务器环境已配置 DeepSeek 密钥后，由操作者明确运行：
+本机环境已配置 DeepSeek 密钥后，由操作者明确运行：
 
 ```sh
 python -m studio.evaluate_writing --live
@@ -64,4 +64,4 @@ python -m studio.evaluate_writing --live
 
 王司恺负责检查测试简报、规则和期待行为；吕兴治组织至少两位组员对 `blind_samples.json` 按人物一致性、因果、口吻、制作约束、英语自然度、梗概忠实度各打 1–5 分，并引用具体片段。评分后再查看 `assignment.json` 对应关系。三组单次试写只作探索性比较，不能宣称统计显著提升。
 
-运行时从服务器环境读取密钥，不将密钥写入结果。当前仍待真实 API、调用统计/限额与在线部署；GitHub 发布记录以仓库提交为准；上传源码不等于上线。
+对照脚本从进程环境读取密钥，不将密钥写入结果。评阅时可以只运行本地样例。进行真实对照试写时，单独记录模型、时间、费用和实际输出。

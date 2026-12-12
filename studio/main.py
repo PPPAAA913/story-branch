@@ -1,8 +1,9 @@
 import os
+from html import escape
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .workspace import WorkspaceStore, ModelGateway, make_router
@@ -15,7 +16,8 @@ from .route import STAGES
 ROOT = Path(__file__).resolve().parent.parent
 DATA_PATH = Path(os.getenv("STUDIO_DB_PATH", str(ROOT / "data" / "projects.db")))
 database = Database(DATA_PATH)
-app = FastAPI(title="Story Branch", version="0.7.0")
+app = FastAPI(title="Story Branch", version="0.7.1")
+app.state.session_cookie = COOKIE
 allowed_hosts = [h.strip() for h in os.getenv("STUDIO_ALLOWED_HOSTS", "127.0.0.1,localhost,[::1],testserver").split(",") if h.strip()]
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
 app.mount("/static", StaticFiles(directory=ROOT / "studio" / "static"), name="static")
@@ -35,7 +37,7 @@ async def local_writes(request: Request, call_next):
         if request.headers.get("content-type", "").split(";")[0].strip() != "application/json":
             return JSONResponse({"detail": "请使用 JSON 请求。"}, status_code=415)
     path = request.url.path
-    request.state.user = auth.user(request.cookies.get(COOKIE))
+    request.state.user = auth.user(request.cookies.get(app.state.session_cookie))
     if path.startswith("/api/") and path not in {"/api/health", "/api/auth/login"}:
         if not request.state.user:
             return JSONResponse({"detail": "请先登录。"}, status_code=401, headers={"Cache-Control": "no-store"})
@@ -64,7 +66,7 @@ def login(data: dict, request: Request):
     if error:
         raise HTTPException(429 if error == "limited" else 401, "登录尝试过多，请 15 分钟后再试。" if error == "limited" else "账号或密码错误。")
     response = JSONResponse({"user": auth.user(token)})
-    response.set_cookie(COOKIE, token, httponly=True, secure=os.getenv("STUDIO_COOKIE_SECURE", "0") == "1", samesite="strict", max_age=43200)
+    response.set_cookie(app.state.session_cookie, token, httponly=True, secure=os.getenv("STUDIO_COOKIE_SECURE", "0") == "1", samesite="strict", max_age=43200)
     return response
 
 
@@ -75,15 +77,21 @@ def me(request: Request):
 
 @app.post("/api/auth/logout")
 def logout(request: Request):
-    auth.logout(request.cookies.get(COOKIE, ""))
+    auth.logout(request.cookies.get(app.state.session_cookie, ""))
     response = JSONResponse({"ok": True})
-    response.delete_cookie(COOKIE)
+    response.delete_cookie(app.state.session_cookie)
     return response
 
 
 @app.get("/login")
 def login_page():
-    return FileResponse(ROOT / "studio" / "static" / "login.html")
+    page = ROOT / "studio" / "static" / "login.html"
+    demo = getattr(app.state, "public_demo_password", None)
+    if demo:
+        script = f'<script defer src="/static/review.js" data-demo="{escape(demo)}"></script>'
+        return HTMLResponse(page.read_text(encoding="utf-8").replace("<!-- review -->", script),
+                            headers={"Cache-Control": "no-store"})
+    return FileResponse(page)
 
 
 @app.get("/")

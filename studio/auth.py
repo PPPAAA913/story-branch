@@ -41,16 +41,52 @@ class AuthStore:
     def password_hash(password, salt):
         return hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=16384, r=8, p=1).hex()
 
-    def add_user(self, username, name, password, role="member"):
-        if not 12 <= len(password) <= 128 or role not in {"member", "admin"}:
+    def _insert_user(self, c, username, name, password, role):
+        if not isinstance(password, str) or not 12 <= len(password) <= 128 or role not in {"member", "admin"}:
             raise ValueError("Password must have 12–128 characters; role must be member/admin.")
         user_id, salt = secrets.token_hex(16), secrets.token_hex(16)
         digest = self.password_hash(password, salt)
-        with self.connect() as c:
-            c.execute("INSERT INTO users VALUES(?,?,?,?,?,?)", (user_id, username, name, digest, salt, role))
-            # This release contains exactly one shared course team.
-            c.execute("INSERT OR IGNORE INTO project_members SELECT id,? FROM w_projects", (user_id,))
+        c.execute("INSERT INTO users VALUES(?,?,?,?,?,?)", (user_id, username, name, digest, salt, role))
+        # This release contains exactly one shared course team.
+        c.execute("INSERT OR IGNORE INTO project_members SELECT id,? FROM w_projects", (user_id,))
         return user_id
+
+    def add_user(self, username, name, password, role="member"):
+        with self.connect() as c:
+            return self._insert_user(c, username, name, password, role)
+
+    def provision(self, members, passwords, *, sync=False):
+        """Install a complete local roster atomically. Never replace user IDs."""
+        if set(passwords) != {username for username, _, _ in members}:
+            raise ValueError("The credentials must match the entire account list.")
+        for username, _, role in members:
+            password = passwords[username]
+            if (not isinstance(password, str) or not 12 <= len(password) <= 128
+                    or not password.strip() or role not in {"admin", "member"}):
+                raise ValueError(f"Invalid credentials for {username}. Use 12–128 characters.")
+        created = updated = 0
+        with self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            for username, name, role in members:
+                row = c.execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
+                password = passwords[username]
+                if not row:
+                    self._insert_user(c, username, name, password, role)
+                    created += 1
+                    continue
+                same_password = hmac.compare_digest(self.password_hash(password, row["salt"]), row["password_hash"])
+                if same_password and (name, role) == (row["name"], row["role"]):
+                    continue
+                if not sync:
+                    raise ValueError("Existing accounts differ. Back up the database before using --sync.")
+                salt = row["salt"] if same_password else secrets.token_hex(16)
+                digest = row["password_hash"] if same_password else self.password_hash(password, salt)
+                c.execute("UPDATE users SET name=?,role=?,salt=?,password_hash=? WHERE id=?",
+                          (name, role, salt, digest, row["id"]))
+                if not same_password or role != row["role"]:
+                    c.execute("DELETE FROM sessions WHERE user_id=?", (row["id"],))
+                updated += 1
+        return created, updated
 
     def login(self, username, password, address):
         instant = time.time()
@@ -70,6 +106,11 @@ class AuthStore:
             return None, "invalid"
         token = secrets.token_urlsafe(32)
         with self.connect() as c:
+            # A password change may have committed while scrypt ran outside the lock.
+            c.execute("BEGIN IMMEDIATE")
+            if not c.execute("SELECT 1 FROM users WHERE id=? AND password_hash=?",
+                             (user["id"], user["password_hash"])).fetchone():
+                return None, "invalid"
             c.execute("DELETE FROM sessions WHERE expires < ?", (instant,))
             c.execute("DELETE FROM login_attempts WHERE bucket=?", ("user:" + username,))
             # Successful logins must not exhaust the shared campus/NAT IP budget.
