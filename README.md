@@ -4,12 +4,14 @@
 
 项目曾部署在阿里云，服务器租期为一个月。**本次课程评阅统一在本机运行。** 初次安装依赖需要联网，之后查看样例、编辑、分支对比和导出都可以离线完成。
 
+[在 GitHub 查看源码](https://github.com/PPPAAA913/story-branch) · [下载主分支压缩包](https://github.com/PPPAAA913/story-branch/archive/refs/heads/main.zip)
+
 ## 首次启动与登录
 
-请准备好源码压缩包和小组单独提供的 **`Story_Branch_Accounts.txt` 成员账号表**。这份表列有五位成员的姓名、账号、密码和角色。公开仓库和源码包均不含密码。
+评阅包保留五位成员的用户名和权限，密码由评阅人在自己的电脑上生成。课程提交文件不含小组密码、数据库或 API 密钥。请按下面的步骤在本机生成账号表，无需向小组索取密码。
 
 1. 在 Windows 上安装 Python 3.12 或 3.13。将源码完整解压到有写入权限的文件夹。
-2. 打开含有 `start_local.cmd` 的文件夹，**把账号表原样放到这个文件夹里**。请保留文件名和扩展名。
+2. 在含有 `start_local.cmd` 的目录打开终端，运行 `python prepare_accounts.py`。如果使用 Python 启动器，也可以运行 `py -3 prepare_accounts.py`。程序会在本机生成 `Story_Branch_Accounts.txt`，每行依次为姓名、用户名、密码、权限。请勿共享生成的文件。已有账号表、配置或数据库时，脚本会停止，不会覆盖已有内容。
 3. 双击 `start_local.cmd`，等待程序创建运行环境、安装依赖并打开登录页。使用期间请保持终端窗口开启。如果浏览器没有自动打开，访问 <http://127.0.0.1:8766/login>。
 4. 打开账号表，任选一位成员，复制同一行的账号和密码，点击「登录工作台」。如需检查模型设置，请用管理员 `peng_ao` 登录。
 
@@ -65,7 +67,7 @@
 
 ## 手动启动
 
-以下命令均在包含 `start_local.cmd` 和 `requirements.txt` 的项目目录中运行。首次启动前仍需把成员账号表放入该目录。已成功双击启动的用户可以跳过本节。
+以下命令均在包含 `start_local.cmd` 和 `requirements.txt` 的项目目录中运行。首次启动前在该目录执行一次账号生成命令，Windows 使用 `python prepare_accounts.py`，macOS 或 Linux 使用 `python3 prepare_accounts.py`。已成功双击启动的用户可以跳过本节。
 
 ### 在 Windows 上运行
 
@@ -91,7 +93,7 @@ python3 -m venv .venv
 
 | 遇到的情况 | 处理方法 |
 |---|---|
-| 找不到账号表 | 确认 `Story_Branch_Accounts.txt` 和 `start_local.cmd` 在同一层。检查是否多了 `(1)` 或重复的 `.txt` 后缀。如未收到账号表，请向小组索取。 |
+| 找不到账号表 | 确认 `Story_Branch_Accounts.txt` 和 `start_local.cmd` 在同一层。检查是否多了 `(1)` 或重复的 `.txt` 后缀。全新安装先运行 `python prepare_accounts.py`。已有数据库时请勿删除或重置数据。 |
 | 账号或密码错误 | 清除浏览器自动填入的旧内容。复制账号和密码时，避开两侧的空格和竖线。连续失败次数过多时，请等待 15 分钟再试。 |
 | 没有「模型设置」 | 退出后使用管理员账号 `peng_ao` 登录。 |
 | 找不到 Python，或输入命令后打开应用商店 | 重新打开终端，执行 `Get-Command python -All` 检查路径。如可用，将创建环境的命令换为 `py -3.13 -m venv .venv`。 |
@@ -155,6 +157,18 @@ python --version
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
+
+## 复现课程五项测试
+
+安装上述依赖后在项目目录执行：
+
+```powershell
+.\.venv\Scripts\python.exe verify_cases.py .
+```
+
+此命令使用临时数据库和本机测试会话，依次检查正常输入、空文稿、不支持的操作、模拟超时和新进程读回。第五项使用固定样例验证数据传递，不产生实际模型费用。测试不需要生成账号表。
+
+视频中的《最后一班》是小组使用 DeepSeek 及人工编辑完成的实际案例。examples 文件夹内提供主线 V24 和备选分支 V26 的只读 Markdown 导出，供对照。全新安装自带的《The Signature》用于复现操作。
 
 ## 项目文档
 
